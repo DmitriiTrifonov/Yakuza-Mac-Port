@@ -1,0 +1,4 @@
+[submodule "thirdparty/urban-reign-macos"]
+	path = thirdparty/urban-reign-macos
+	url = https://github.com/DmitriiTrifonov/urban-reign-macos.git
+	branch = yakuza-macos-port
