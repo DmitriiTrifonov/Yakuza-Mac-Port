@@ -5,7 +5,7 @@
 
 ---
 
-## 1. Что уже сделано и проверено (WP1–WP3 — DONE)
+## 1. Что уже сделано и проверено (WP1–WP4 — DONE)
 
 Диалог Memory Card (`field-90`) полностью рендерится: **512×448**, читаемый текст
 `The memory card (8MB) ... Would you like to format?`, `Yes`/`No` и **синяя плашка выбора**
@@ -112,20 +112,47 @@ timeout 25 ./build/usa-mac/bin/Yakuza "/Users/comanche_ak/Downloads/yakuza/yakuz
 - Сборка после перегенерации: `cmake --build build/usa-mac --target Yakuza -j 8` — успешно
   (полный rebuild ~16.5 мин из-за 65k функций `ovl_main`).
 
+---
+
+## 1.6. WP4 — DONE (все оверлеи + переключение)
+
+- `macport/gen_ogre4.py`:
+  - собирает все 11 оверлеев `ogre4_02..12` (сгенерировано ~80k функций) в
+    `build/usa/gen/ovl_ogre4_XX/`;
+  - каждый `.cpp` оборачивается в `namespace yakuza_ovl_XX_code` строго после
+    include/#ifdef/#endif-префикса, а `ps2_recompiled_functions.h` — в тот же namespace;
+  - регистрационный helper остаётся в `namespace yakuza_ovl_XX` и ссылается на
+    `::yakuza_ovl_XX_code::<fn>`.
+- `macport/gen_ovl_gaps.py`:
+  - TARGETS строится для `ovl_ogre4_02..12` из MWo3-заголовка (`load`, `text_size`);
+  - gaps-исходники и их заголовок оборачиваются в тот же `yakuza_ovl_XX_code`,
+    регистрация — в `yakuza_mod_ovl_ogre4_XX_gaps` с квалифицированными именами.
+- `macport/CMakeLists.txt`: цикл по `02..12` создаёт/линкует для каждого оверлея
+  code, reg и gaps библиотеки, плюс `overlay_switcher.cpp` в `Yakuza`.
+- `macport/overlay_switcher.{h,cpp}`:
+  - `install()` регистрирует стартовый `ogre4_02` и подменяет `FlushCache` (`0x00105420`)
+    на `yakuza_overlay_switcher::flushCache`;
+  - хук читает `"MWo3"` (`0x336f574d`) из `0x62b300` и `id` (`2..12`) из `0x62b304`;
+    при смене id очищает слоты таблицы `[0x62b300, 0x780000)` через
+    `g_ps2RecompiledFunctionTable`, регистрирует code+gaps нужного оверлея,
+    логирует `[yakuza-overlay] switched to MWo3 id=N`; возвращает `0` и `$ra`-PC.
+- **Проверено:**
+  - полная сборка `cmake --build build/usa-mac --target Yakuza -j 8` — успешно (~3.5 мин);
+  - PCSX2 smoke (Memory Card → FMV) после WP4 работает: кадры `field-840/870` яркие/цветные;
+  - тест переключения (`/tmp/test_overlay_switch`): старт — `0x62b340` (overlay 2);
+    id=3 — появляются `0x62b4f0` и gap `0x62b390`; id=5 — `0x62b4f0`/`0x62b3a0`
+    есть, а 3-only `0x62b534` очищен; PC после хука = `0x12345` (возврат по `$ra`).
+- Оверлеи 3..12 в реальном прохождении пока не проверялись (нужен WP5 full smoke).
+
 ### Git / submodule
 - `thirdparty/urban-reign-macos` теперь submodule на форк
   `https://github.com/DmitriiTrifonov/urban-reign-macos.git`, ветка `yakuza-macos-port`
   (коммит `bebf11e` с правками WP2/WP3-рантайма).
-- Основной репо: ветка `macos-port`, коммит `74c2b02` (submodule), запушено в origin.
+- Основной репо: ветка `macos-port`, запушено в origin (`74c2b02` submodule, `c41e493` WP3).
 
 ---
 
-## 2. Следующие шаги (WP4–WP6)
-
-### Шаг 3 — WP4 (P1, можно делегировать воркеру параллельно с WP3)
-- В `macport/gen_ogre4.py`, `macport/gen_ovl_gaps.py`, `macport/CMakeLists.txt`:
-  - Собрать оставшиеся 10 оверлеев `ogre4_03..12` (сейчас собран только `ogre4_02`), изолировав их символы в уникальные C++ namespaces `yakuza_ovl_XX_code` (вставляя `namespace` строго после `#include`/`#endif`).
-- Добавить `macport/overlay_switcher.{h,cpp}` + хук `FlushCache` (`0x00105420`): проверять `"MWo3"` (`0x336f574d`) по `0x62b300` и `id` (`2..12`) по `0x62b304`, переключая слоты `[0x62b300, 0x780000)` в таблице функций.
+## 2. Следующие шаги (WP5–WP6)
 
 ### Шаг 4 — WP5 (P2, интеграция и full smoke-тест)
 - Подключить 32 патча из `config/memory_patches.txt` (фикс зелёной полосы внизу при `scale >= 2`).

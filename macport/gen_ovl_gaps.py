@@ -12,14 +12,82 @@ ROOT = Path(__file__).resolve().parent.parent
 RECOMP = ROOT / "build" / "urban-recomp" / "ps2_recomp"
 OUT = ROOT / "build" / "usa"
 
-TARGETS = {
-    "ovl_main": (ROOT / "disc" / "MAIN.BIN", ROOT / "config" / "yakuza.ovl_main.csv", OUT / "ovl_main.elf", 0x167C80, 0x480000),
-    "ovl_ogre4_02": (ROOT / "extracted" / "b0" / "overlay" / "ogre4_02.bin", ROOT / "config" / "yakuza.ovl_ogre4_02.csv", OUT / "ovl_ogre4_02.elf", 0x62B300, 0x6B8EC0),
-}
+def build_targets() -> dict[str, tuple[Path, Path, Path, int, int]]:
+    targets = {
+        "ovl_main": (ROOT / "disc" / "MAIN.BIN", ROOT / "config" / "yakuza.ovl_main.csv", OUT / "ovl_main.elf", 0x167C80, 0x480000),
+    }
+    for i in range(2, 13):
+        mod = f"ovl_ogre4_{i:02d}"
+        bin_path = ROOT / "extracted" / "b0" / "overlay" / f"ogre4_{i:02d}.bin"
+        if not bin_path.exists():
+            continue
+        _magic, _id, load, text_size, _data, _bss = struct.unpack_from("<6I", bin_path.read_bytes(), 0)
+        targets[mod] = (
+            bin_path,
+            ROOT / "config" / f"yakuza.{mod}.csv",
+            OUT / f"{mod}.elf",
+            load,
+            load + text_size,
+        )
+    return targets
+
+
+def wrap_cpp_in_namespace(path: Path, ns: str) -> None:
+    """Put generated gap C++ into the overlay's unique code namespace."""
+    text = path.read_text()
+    if f"namespace {ns} {{" in text[:4096]:
+        return
+    lines = text.splitlines(keepends=True)
+    insert_at = 0
+    while insert_at < len(lines):
+        stripped = lines[insert_at].strip()
+        if stripped == "" or stripped.startswith("#"):
+            insert_at += 1
+            continue
+        break
+    if insert_at == 0:
+        raise RuntimeError(f"{path}: expected an include/#endif prefix")
+    path.write_text(
+        "".join(lines[:insert_at])
+        + f"namespace {ns} {{\n"
+        + "".join(lines[insert_at:])
+        + f"\n}} // namespace {ns}\n"
+    )
+
+
+def wrap_header_in_namespace(header: Path, ns: str) -> None:
+    text = header.read_text()
+    if f"namespace {ns} {{" in text:
+        return
+    fwds = list(re.finditer(r"(?m)^(?:class|struct)\s+(?:PS2Runtime|R5900Context)\s*;\s*$", text))
+    if not fwds:
+        raise RuntimeError(f"{header}: no forward declarations found")
+    end = fwds[-1].end()
+    while end < len(text) and text[end] in "\r\n":
+        end += 1
+    text = text[:end] + f"namespace {ns} {{\n" + text[end:]
+    last_endif = text.rfind("#endif")
+    if last_endif < 0:
+        raise RuntimeError(f"{header}: no final #endif found")
+    header.write_text(text[:last_endif] + f"}} // namespace {ns}\n\n" + text[last_endif:])
+
+
+def wrap_module_in_namespace(mod_dir: Path, ns: str) -> None:
+    for cpp in sorted(mod_dir.glob("*.cpp")):
+        if cpp.name.startswith("register_"):
+            continue
+        wrap_cpp_in_namespace(cpp, ns)
+    header = mod_dir / "ps2_recompiled_functions.h"
+    if header.exists():
+        wrap_header_in_namespace(header, ns)
+
 
 def main() -> None:
     target = sys.argv[1] if len(sys.argv) > 1 else "ovl_main"
-    bin_path, csv_in, elf, base, code_end = TARGETS[target]
+    targets = build_targets()
+    if target not in targets:
+        sys.exit(f"Unknown target {target!r}; available: {', '.join(sorted(targets))}")
+    bin_path, csv_in, elf, base, code_end = targets[target]
     gaps_name = f"{target}_gaps"
     gaps_csv = OUT / f"{gaps_name}.csv"
     gaps_dir = OUT / "gen" / gaps_name
@@ -103,6 +171,12 @@ def main() -> None:
         print(res.stderr[-1500:])
         sys.exit(1)
 
+    code_ns = None
+    if re.fullmatch(r"ovl_ogre4_\d\d", target):
+        ovl_id = target.rsplit("_", 1)[1]
+        code_ns = f"yakuza_ovl_{ovl_id}_code"
+        wrap_module_in_namespace(gaps_dir, code_ns)
+
     reg_file = gaps_dir / "register_functions.cpp"
     txt = reg_file.read_text()
     pairs, seen = [], set()
@@ -127,7 +201,8 @@ def main() -> None:
         "static const Entry kEntries[] = {",
     ]
     for addr, fn in pairs:
-        out_lines.append(f"    {{{addr}u, {fn}}},")
+        qualified = f"::{code_ns}::{fn}" if code_ns else fn
+        out_lines.append(f"    {{{addr}u, {qualified}}},")
     out_lines += [
         "};",
         "void registerAll(PS2Runtime &runtime) {",

@@ -21,6 +21,63 @@ def make_elf(overlay_bin: Path, out_elf: Path) -> None:
     out_elf.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run([sys.executable, str(MWO3_ELF), str(overlay_bin), str(out_elf)], env=env, check=True)
 
+def wrap_cpp_in_namespace(path: Path, ns: str) -> None:
+    """Put a generated recompiler .cpp into `namespace ns` after its include/#endif prefix.
+
+    All overlays load at 0x62b300, so generic names (entry_*, caseD_*) collide across
+    them. Wrapping each overlay's translation units in its own namespace isolates them.
+    """
+    text = path.read_text()
+    if f"namespace {ns} {{" in text[:4096]:
+        return
+    lines = text.splitlines(keepends=True)
+    insert_at = 0
+    while insert_at < len(lines):
+        stripped = lines[insert_at].strip()
+        if stripped == "" or stripped.startswith("#"):
+            insert_at += 1
+            continue
+        break
+    if insert_at == 0:
+        raise RuntimeError(f"{path}: expected an include/#endif prefix")
+    wrapped = (
+        "".join(lines[:insert_at])
+        + f"namespace {ns} {{\n"
+        + "".join(lines[insert_at:])
+        + f"\n}} // namespace {ns}\n"
+    )
+    path.write_text(wrapped)
+
+def wrap_header_in_namespace(header: Path, ns: str) -> None:
+    """Wrap declarations in ps2_recompiled_functions.h in the same namespace as the .cpp files."""
+    text = header.read_text()
+    if f"namespace {ns} {{" in text:
+        return
+    fwds = list(re.finditer(r"(?m)^(?:class|struct)\s+(?:PS2Runtime|R5900Context)\s*;\s*$", text))
+    if not fwds:
+        raise RuntimeError(f"{header}: no forward declarations found")
+    last_fwd = fwds[-1]
+    end = last_fwd.end()
+    # Keep both forward declarations in the global namespace.
+    while end < len(text) and text[end] in "\r\n":
+        end += 1
+    open_line = f"namespace {ns} {{\n"
+    text = text[:end] + open_line + text[end:]
+    last_endif = text.rfind("#endif")
+    if last_endif < 0:
+        raise RuntimeError(f"{header}: no final #endif found")
+    text = text[:last_endif] + f"}} // namespace {ns}\n\n" + text[last_endif:]
+    header.write_text(text)
+
+def wrap_module_in_namespace(mod_dir: Path, ns: str) -> None:
+    for cpp in sorted(mod_dir.glob("*.cpp")):
+        if cpp.name.startswith("register_"):
+            continue
+        wrap_cpp_in_namespace(cpp, ns)
+    header = mod_dir / "ps2_recompiled_functions.h"
+    if header.exists():
+        wrap_header_in_namespace(header, ns)
+
 def build_registration(mod_name: str, mod_dir: Path, ovl_id: int) -> None:
     reg_file = mod_dir / "register_functions.cpp"
     txt = reg_file.read_text()
@@ -52,9 +109,11 @@ def build_registration(mod_name: str, mod_dir: Path, ovl_id: int) -> None:
                 pairs.append((addr, fn))
                 extra += 1
 
-    # Also rename functions with a unique prefix inside this overlay to avoid symbol clashes
-    # between ogre4_02 .. ogre4_12 (they all share load address 0x62b300!).
-    ns = f"yakuza_ovl_{ovl_id:02d}"
+    # All ogre4_02..12 share load address 0x62b300: definitions live in
+    # `namespace yakuza_ovl_XX_code`, while the registration helper keeps its own
+    # `yakuza_ovl_XX` namespace.
+    reg_ns = f"yakuza_ovl_{ovl_id:02d}"
+    code_ns = f"yakuza_ovl_{ovl_id:02d}_code"
     out_lines = [
         '#include "ps2_runtime.h"',
         '#include "ps2_recompiled_functions.h"',
@@ -63,12 +122,12 @@ def build_registration(mod_name: str, mod_dir: Path, ovl_id: int) -> None:
         '#include "ps2_syscalls.h"',
         '#include <cstdint>',
         "",
-        f"namespace {ns} {{",
+        f"namespace {reg_ns} {{",
         "struct Entry { uint32_t addr; PS2Runtime::RecompiledFunction fn; };",
         "static const Entry kEntries[] = {",
     ]
     for addr, fn in pairs:
-        out_lines.append(f"    {{0x{addr:x}u, ::{fn}}},")
+        out_lines.append(f"    {{0x{addr:x}u, ::{code_ns}::{fn}}},")
     out_lines += [
         "};",
         "void registerAll(PS2Runtime &runtime) {",
@@ -112,6 +171,7 @@ def main() -> None:
             "patch_syscalls = false\n"
             "patch_cop0 = true\n"
             "patch_cache = true\n"
+            "auto_stub_by_name = false\n"
             "stubs = []\n"
             "skip = []\n"
         )
@@ -120,6 +180,7 @@ def main() -> None:
             print(res.stdout[-1500:])
             print(res.stderr[-1500:])
             sys.exit(f"[{mod_name}] ps2_recomp failed")
+        wrap_module_in_namespace(mod_out, f"yakuza_ovl_{ovl_id:02d}_code")
         build_registration(f"ovl_{mod_name}", mod_out, ovl_id)
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
 #include "ps2_stubs.h"
+#include "overlay_switcher.h"
 #include "runtime/gs/gs_pcsx2_backend.h"
 #include "runtime/gs/gs_threaded_backend.h"
 
@@ -17,22 +18,6 @@ namespace yakuza_mod_ovl_main { void registerAll(PS2Runtime &runtime); }
 namespace yakuza_mod_ovl_main_gaps { void registerAll(PS2Runtime &runtime); }
 namespace yakuza_mod_main_resumes { void registerAll(PS2Runtime &runtime); }
 namespace yakuza_mod_ovl_main_resumes { void registerAll(PS2Runtime &runtime); }
-namespace yakuza_ovl_02 { void registerAll(PS2Runtime &runtime); }
-namespace yakuza_mod_ovl_ogre4_02_gaps { void registerAll(PS2Runtime &runtime); }
-
-#ifdef YAKUZA_HAS_OGRE4_OVERLAYS
-namespace yakuza_mod_ovl_ogre4_02 { void registerAll(PS2Runtime &runtime); }
-namespace yakuza_mod_ovl_ogre4_03 { void registerAll(PS2Runtime &runtime); }
-namespace yakuza_mod_ovl_ogre4_04 { void registerAll(PS2Runtime &runtime); }
-namespace yakuza_mod_ovl_ogre4_05 { void registerAll(PS2Runtime &runtime); }
-namespace yakuza_mod_ovl_ogre4_06 { void registerAll(PS2Runtime &runtime); }
-namespace yakuza_mod_ovl_ogre4_07 { void registerAll(PS2Runtime &runtime); }
-namespace yakuza_mod_ovl_ogre4_08 { void registerAll(PS2Runtime &runtime); }
-namespace yakuza_mod_ovl_ogre4_09 { void registerAll(PS2Runtime &runtime); }
-namespace yakuza_mod_ovl_ogre4_10 { void registerAll(PS2Runtime &runtime); }
-namespace yakuza_mod_ovl_ogre4_11 { void registerAll(PS2Runtime &runtime); }
-namespace yakuza_mod_ovl_ogre4_12 { void registerAll(PS2Runtime &runtime); }
-#endif
 
 namespace {
 
@@ -163,8 +148,7 @@ int main(int argc, char **argv) {
     yakuza_mod_ovl_main_gaps::registerAll(runtime);
     yakuza_mod_main_resumes::registerAll(runtime);
     yakuza_mod_ovl_main_resumes::registerAll(runtime);
-    yakuza_ovl_02::registerAll(runtime);
-    yakuza_mod_ovl_ogre4_02_gaps::registerAll(runtime);
+    yakuza_overlay_switcher::install(runtime);
 
     // Yakuza calls sceCdLayerSearchFile (0x115910) with (sceCdlFILE*, path, layer).
     // Route it to the runtime's sceCdSearchFile HLE stub so it doesn't spin in guest CDVD RPC.

@@ -80,47 +80,59 @@ target_include_directories(yakuza_ovl_main_gaps PRIVATE
 target_compile_options(yakuza_ovl_main_gaps PRIVATE -O1 -w -g0)
 target_link_libraries(yakuza_ovl_main_gaps PRIVATE ps2_runtime)
 
-# --- Generated first gameplay overlay (ogre4_02.bin at 0x62b300) ---
-file(GLOB YAKUZA_OVL_OGRE4_02_SOURCES CONFIGURE_DEPENDS "${YAKUZA_GEN_DIR}/ovl_ogre4_02/*.cpp")
-set(YAKUZA_OVL_OGRE4_02_REG "${YAKUZA_GEN_DIR}/ovl_ogre4_02/register_ovl_ogre4_02.cpp")
-list(REMOVE_ITEM YAKUZA_OVL_OGRE4_02_SOURCES "${YAKUZA_OVL_OGRE4_02_REG}")
-add_library(yakuza_ovl_ogre4_02 STATIC ${YAKUZA_OVL_OGRE4_02_SOURCES})
-set_target_properties(yakuza_ovl_ogre4_02 PROPERTIES
-    UNITY_BUILD ON
-    UNITY_BUILD_BATCH_SIZE 512
-)
-target_include_directories(yakuza_ovl_ogre4_02 PRIVATE
-    "${YAKUZA_GEN_DIR}/ovl_ogre4_02"
-    "${URBAN_ROOT}/runtime/ps2xRuntime/include"
-)
-target_compile_options(yakuza_ovl_ogre4_02 PRIVATE -O1 -w -g0)
-target_link_libraries(yakuza_ovl_ogre4_02 PRIVATE ps2_runtime)
+# --- Generated gameplay overlays ogre4_02..12 (all load at 0x62b300) ---
+set(YAKUZA_OGRE4_TARGETS)
+foreach(OVL_ID 02 03 04 05 06 07 08 09 10 11 12)
+    set(OVL_GEN_DIR "${YAKUZA_GEN_DIR}/ovl_ogre4_${OVL_ID}")
 
-add_library(yakuza_ovl_ogre4_02_reg STATIC "${YAKUZA_OVL_OGRE4_02_REG}")
-target_include_directories(yakuza_ovl_ogre4_02_reg PRIVATE
-    "${YAKUZA_GEN_DIR}/ovl_ogre4_02"
-    "${URBAN_ROOT}/runtime/ps2xRuntime/include"
-)
-target_compile_options(yakuza_ovl_ogre4_02_reg PRIVATE -O0 -w -g0)
-target_link_libraries(yakuza_ovl_ogre4_02_reg PRIVATE ps2_runtime)
+    file(GLOB OVL_SOURCES CONFIGURE_DEPENDS "${OVL_GEN_DIR}/*.cpp")
+    set(OVL_REG "${OVL_GEN_DIR}/register_ovl_ogre4_${OVL_ID}.cpp")
+    list(REMOVE_ITEM OVL_SOURCES "${OVL_REG}")
+    add_library(yakuza_ovl_ogre4_${OVL_ID} STATIC ${OVL_SOURCES})
+    set_target_properties(yakuza_ovl_ogre4_${OVL_ID} PROPERTIES
+        UNITY_BUILD ON
+        UNITY_BUILD_BATCH_SIZE 512
+    )
+    target_include_directories(yakuza_ovl_ogre4_${OVL_ID} PRIVATE
+        "${OVL_GEN_DIR}"
+        "${URBAN_ROOT}/runtime/ps2xRuntime/include"
+    )
+    target_compile_options(yakuza_ovl_ogre4_${OVL_ID} PRIVATE -O1 -w -g0)
+    target_link_libraries(yakuza_ovl_ogre4_${OVL_ID} PRIVATE ps2_runtime)
 
-# --- Generated ogre4_02 gaps ---
-file(GLOB YAKUZA_OVL_OGRE4_02_GAPS_SOURCES CONFIGURE_DEPENDS "${YAKUZA_GEN_DIR}/ovl_ogre4_02_gaps/*.cpp")
-add_library(yakuza_ovl_ogre4_02_gaps STATIC ${YAKUZA_OVL_OGRE4_02_GAPS_SOURCES})
-set_target_properties(yakuza_ovl_ogre4_02_gaps PROPERTIES
-    UNITY_BUILD ON
-    UNITY_BUILD_BATCH_SIZE 256
-)
-target_include_directories(yakuza_ovl_ogre4_02_gaps PRIVATE
-    "${YAKUZA_GEN_DIR}/ovl_ogre4_02_gaps"
-    "${URBAN_ROOT}/runtime/ps2xRuntime/include"
-)
-target_compile_options(yakuza_ovl_ogre4_02_gaps PRIVATE -O1 -w -g0)
-target_link_libraries(yakuza_ovl_ogre4_02_gaps PRIVATE ps2_runtime)
+    add_library(yakuza_ovl_ogre4_${OVL_ID}_reg STATIC "${OVL_REG}")
+    target_include_directories(yakuza_ovl_ogre4_${OVL_ID}_reg PRIVATE
+        "${OVL_GEN_DIR}"
+        "${URBAN_ROOT}/runtime/ps2xRuntime/include"
+    )
+    target_compile_options(yakuza_ovl_ogre4_${OVL_ID}_reg PRIVATE -O0 -w -g0)
+    target_link_libraries(yakuza_ovl_ogre4_${OVL_ID}_reg PRIVATE ps2_runtime)
+
+    set(OVL_GAPS_DIR "${YAKUZA_GEN_DIR}/ovl_ogre4_${OVL_ID}_gaps")
+    file(GLOB OVL_GAPS_SOURCES CONFIGURE_DEPENDS "${OVL_GAPS_DIR}/*.cpp")
+    add_library(yakuza_ovl_ogre4_${OVL_ID}_gaps STATIC ${OVL_GAPS_SOURCES})
+    set_target_properties(yakuza_ovl_ogre4_${OVL_ID}_gaps PROPERTIES
+        UNITY_BUILD ON
+        UNITY_BUILD_BATCH_SIZE 256
+    )
+    target_include_directories(yakuza_ovl_ogre4_${OVL_ID}_gaps PRIVATE
+        "${OVL_GAPS_DIR}"
+        "${URBAN_ROOT}/runtime/ps2xRuntime/include"
+    )
+    target_compile_options(yakuza_ovl_ogre4_${OVL_ID}_gaps PRIVATE -O1 -w -g0)
+    target_link_libraries(yakuza_ovl_ogre4_${OVL_ID}_gaps PRIVATE ps2_runtime)
+
+    list(APPEND YAKUZA_OGRE4_TARGETS
+        yakuza_ovl_ogre4_${OVL_ID}
+        yakuza_ovl_ogre4_${OVL_ID}_reg
+        yakuza_ovl_ogre4_${OVL_ID}_gaps
+    )
+endforeach()
 
 # --- Yakuza executable ---
 add_executable(Yakuza
     main.cpp
+    overlay_switcher.cpp
     yakuza_table.cpp
     "${YAKUZA_ROOT}/build/usa/main_resumes.cpp"
     "${YAKUZA_ROOT}/build/usa/ovl_main_resumes.cpp"
@@ -133,9 +145,7 @@ target_link_libraries(Yakuza PRIVATE
     yakuza_main_code
     yakuza_ovl_main_code
     yakuza_ovl_main_gaps
-    yakuza_ovl_ogre4_02
-    yakuza_ovl_ogre4_02_reg
-    yakuza_ovl_ogre4_02_gaps
+    ${YAKUZA_OGRE4_TARGETS}
     pcsx2gs_api
 )
 add_dependencies(Yakuza pcsx2gs)
