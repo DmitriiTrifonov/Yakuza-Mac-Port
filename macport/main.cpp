@@ -71,14 +71,29 @@ void yakuza_return_enodev(uint8_t *, R5900Context *ctx, PS2Runtime *) {
 }
 
 void yakuza_sceDmaRecvN(uint8_t *, R5900Context *ctx, PS2Runtime *runtime) {
-    // a0 = DMA channel base (0x1000d000 = fromSPR), a1 = dest addr, a2 = qwc
+    // Mirrors SDK sceDmaRecvN@0x104b48: CheckAddress(a1), optional MADR update (keeping the
+    // 0xffffffff sentinel), QWC write, then CHCR with MOD=0, DIR=0, STR=1 while preserving
+    // the other CHCR bits. Works for fromSPR (0x1000d000) and fromIPU (0x1000b000): writing
+    // fromIPU's CHCR is what makes PS2Memory advance the IPU output DMA.
     const uint32_t chan = getRegU32(ctx, 4);
-    const uint32_t dst = getRegU32(ctx, 5) & 0x7FFFFFF0u;
+    uint32_t dst = getRegU32(ctx, 5);
     const uint32_t qwc = getRegU32(ctx, 6) & 0xFFFFu;
+    if ((dst >> 28) == 0x7u) {
+        // CheckAddress maps 0x7xxxxxxx to the scratchpad DMA address 0x8xxxxxxx.
+        dst = (dst & 0x0FFFFFFFu) | 0x80000000u;
+    }
     if (runtime) {
-        runtime->memory().writeIORegister(chan + 0x10u, dst);  // MADR
-        runtime->memory().writeIORegister(chan + 0x20u, qwc);  // QWC
-        runtime->memory().writeIORegister(chan + 0x00u, 0x100u); // CHCR: STR=1, normal mode
+        auto &mem = runtime->memory();
+        const uint32_t madr = mem.readIORegister(chan + 0x10u);
+        if (madr != 0xFFFFFFFFu) {
+            mem.writeIORegister(chan + 0x10u, dst); // MADR
+        }
+        uint32_t chcr = mem.readIORegister(chan + 0x00u);
+        mem.writeIORegister(chan + 0x20u, qwc); // QWC
+        chcr &= ~0xCu;  // MOD = normal
+        chcr &= ~0x2u;  // DIR = device -> memory
+        chcr |= 0x100u; // STR
+        mem.writeIORegister(chan + 0x00u, chcr); // CHCR
     }
     ctx->r[2] = _mm_set_epi32(0, 0, 0, 0);
     ctx->pc = getRegU32(ctx, 31);
@@ -122,7 +137,10 @@ int main(int argc, char **argv) {
     setEnvDefault("PS2X_GS_RENDERER", "pcsx2");
     setEnvDefault("PS2X_MTVU", "1");
     setEnvDefault("PS2X_VU_DENORMALS", "1");
-    setEnvDefault("PS2X_PCSX2_OPTIONS", "blending=4;align_sprite=1;native_scaling=2");
+    setEnvDefault("PS2X_PCSX2_GAME_FIXES", "yakuza");
+    setEnvDefault("PS2X_PCSX2_BLENDING", "4");
+    setEnvDefault("PS2X_PCSX2_ALIGN_SPRITE", "1");
+    setEnvDefault("PS2X_PCSX2_NATIVE_SCALING", "2");
 
     std::cout << "[yakuza-mac] ELF: " << elfPath << "\n";
     if (!isoPath.empty()) {
